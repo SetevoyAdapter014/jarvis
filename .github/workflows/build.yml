@@ -20,6 +20,13 @@ jobs:
           # vite first: it generates .routify for the next build step
           npx vite build
 
+      - name: Fix microphone library path
+        shell: bash
+        run: |
+          f=crates/jarvis-core/src/recorder/pvrecorder.rs
+          sed -i -E 's/PvRecorderBuilder::(new\(frame_length as i32\)|default\(\))/&.library_path(\&std::env::current_exe().unwrap().with_file_name("libpv_recorder.dll"))/' $f
+          test "$(grep -c library_path $f)" = 2
+
       - name: Build program
         env:
           RUSTFLAGS: -L native=${{ github.workspace }}\lib\windows\amd64
@@ -35,7 +42,8 @@ jobs:
         run: |
           New-Item -ItemType Directory out | Out-Null
           Copy-Item target/release/*.exe, target/release/*.dll out
-          Copy-Item target/release/resources, target/release/lib out -Recurse
+          Copy-Item target/release/resources out -Recurse
+          Copy-Item target/release/build/pv_recorder-*/out/lib/windows/amd64/libpv_recorder.dll out -Force
 
       - uses: actions/upload-artifact@v4
         with:
