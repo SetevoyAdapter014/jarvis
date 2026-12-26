@@ -27,6 +27,54 @@ jobs:
           sed -i -E 's/PvRecorderBuilder::(new\(frame_length as i32\)|default\(\))/&.library_path(\&std::env::current_exe().unwrap().with_file_name("libpv_recorder.dll"))/' $f
           test "$(grep -c library_path $f)" = 2
 
+      - name: Add AI brain
+        shell: bash
+        env:
+          PYTHONUTF8: '1'
+        run: |
+          python - <<'PY'
+          import io
+          p='crates/jarvis-app/src/app.rs'
+          s=io.open(p,encoding='utf-8').read()
+          code='''    // AI brain: everything that is not an exact known phrase goes to resources/ai/ai.ps1
+              let ai_script = std::env::current_exe().ok()
+                  .map(|p| p.with_file_name("resources").join("ai").join("ai.ps1"))
+                  .filter(|p| p.exists());
+              if let Some(script) = ai_script {
+                  let lang = i18n::get_language();
+                  let known = commands_list.iter()
+                      .flat_map(|l| l.commands.iter())
+                      .any(|c| c.get_phrases(&lang).iter().any(|p| p.as_str() == text));
+                  if !known {
+                      use std::os::windows::process::CommandExt;
+                      let ok = std::process::Command::new("powershell")
+                          .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"])
+                          .arg(&script)
+                          .arg(text)
+                          .creation_flags(0x08000000)
+                          .status()
+                          .map(|s| s.success())
+                          .unwrap_or(false);
+                      if ok {
+                          ipc::send(IpcEvent::CommandExecuted { id: "ai".to_string(), success: true });
+                          ipc::send(IpcEvent::Idle);
+                          return false;
+                      }
+                  }
+              }
+
+          '''
+          anchor='    let cmd_result = if let Some'
+          assert s.count(anchor)==1
+          io.open(p,'w',encoding='utf-8',newline='').write(s.replace(anchor,code+anchor))
+          # these words were cut out of the middle of other words (e.g. the Russian "tell me")
+          p='crates/jarvis-core/src/config.rs'
+          s=io.open(p,encoding='utf-8').read()
+          old='"произнеси", "ответь", "покажи", "скажи", "давай",'
+          assert s.count(old)==1
+          io.open(p,'w',encoding='utf-8',newline='').write(s.replace(old,''))
+          PY
+
       - name: Build program
         env:
           RUSTFLAGS: -L native=${{ github.workspace }}\lib\windows\amd64
