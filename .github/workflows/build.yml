@@ -82,6 +82,8 @@ jobs:
               s=s.replace(anchor,anchor+add)
           after('                        recorder::read_microphone(&mut frame_buffer);\n                        audio_processing::process(&frame_buffer);\n',
                 '                        heard(&frame_buffer);\n')
+          after('        recorder::read_microphone(&mut frame_buffer);\n        let processed = audio_processing::process(&frame_buffer);\n',
+                '        heard(&frame_buffer);\n')
           after('        recorder::read_microphone(frame_buffer);\n','        heard(frame_buffer);\n')
           after('                    info!("Recognized voice: {}", recognized_voice);\n','                    save_heard();\n')
           s+='''
