@@ -21,7 +21,9 @@ jobs:
           npx vite build
 
       - name: Build program
-        run: cargo build --release
+        run: |
+          rustup toolchain install 1.93.0 --profile minimal
+          cargo +1.93.0 build --release
 
       - name: Copy resources and DLLs
         run: python post_build.py
