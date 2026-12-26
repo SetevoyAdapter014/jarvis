@@ -1,0 +1,39 @@
+name: Build Jarvis
+
+on:
+  workflow_dispatch:
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Build interface
+        working-directory: frontend
+        run: |
+          npm ci
+          # vite first: it generates .routify for the next build step
+          npx vite build
+
+      - name: Build program
+        run: cargo build --release
+
+      - name: Copy resources and DLLs
+        run: python post_build.py
+
+      - name: Collect files
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory out | Out-Null
+          Copy-Item target/release/*.exe, target/release/*.dll out
+          Copy-Item target/release/resources, target/release/lib out -Recurse
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: jarvis-windows
+          path: out
