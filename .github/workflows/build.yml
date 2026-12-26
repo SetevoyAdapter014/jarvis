@@ -21,6 +21,8 @@ jobs:
           npx vite build
 
       - name: Build program
+        env:
+          RUSTFLAGS: -L native=${{ github.workspace }}\lib\windows\amd64
         run: |
           rustup toolchain install 1.93.0 --profile minimal
           cargo +1.93.0 build --release
