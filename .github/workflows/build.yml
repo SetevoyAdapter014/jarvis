@@ -73,6 +73,49 @@ jobs:
           old='"произнеси", "ответь", "покажи", "скажи", "давай",'
           assert s.count(old)==1
           io.open(p,'w',encoding='utf-8',newline='').write(s.replace(old,''))
+          # send the real voice recording to the AI, not only the Vosk text
+          p='crates/jarvis-app/src/app.rs'
+          s=io.open(p,encoding='utf-8').read().replace('\r\n','\n')
+          def after(anchor,add):
+              global s
+              assert s.count(anchor)==1, anchor
+              s=s.replace(anchor,anchor+add)
+          after('                        recorder::read_microphone(&mut frame_buffer);\n                        audio_processing::process(&frame_buffer);\n',
+                '                        heard(&frame_buffer);\n')
+          after('        recorder::read_microphone(frame_buffer);\n','        heard(frame_buffer);\n')
+          after('                    info!("Recognized voice: {}", recognized_voice);\n','                    save_heard();\n')
+          s+='''
+          static HEARD: std::sync::Mutex<Vec<i16>> = std::sync::Mutex::new(Vec::new());
+
+          // keep the last 10 seconds of microphone audio
+          fn heard(frame: &[i16]) {
+              if let Ok(mut a) = HEARD.lock() {
+                  a.extend_from_slice(frame);
+                  let extra = a.len().saturating_sub(160_000);
+                  a.drain(..extra);
+              }
+          }
+
+          // write it as 16 kHz mono WAV next to ai.ps1
+          fn save_heard() {
+              let samples = match HEARD.lock() { Ok(mut a) => std::mem::take(&mut *a), Err(_) => return };
+              let path = match std::env::current_exe() {
+                  Ok(p) => p.with_file_name("resources").join("ai").join("last.wav"),
+                  Err(_) => return,
+              };
+              let len = (samples.len() * 2) as u32;
+              let mut w: Vec<u8> = Vec::new();
+              w.extend_from_slice(b"RIFF");
+              w.extend_from_slice(&(36 + len).to_le_bytes());
+              w.extend_from_slice(b"WAVEfmt ");
+              for v in [16u32, 0x0001_0001, 16000, 32000, 0x0010_0002] { w.extend_from_slice(&v.to_le_bytes()); }
+              w.extend_from_slice(b"data");
+              w.extend_from_slice(&len.to_le_bytes());
+              for x in samples { w.extend_from_slice(&x.to_le_bytes()); }
+              let _ = std::fs::write(path, w);
+          }
+          '''
+          io.open(p,'w',encoding='utf-8').write(s)
           PY
 
       - name: Build program
