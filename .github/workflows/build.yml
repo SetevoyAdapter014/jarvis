@@ -47,15 +47,17 @@ jobs:
                       .any(|c| c.get_phrases(&lang).iter().any(|p| p.as_str() == text));
                   if !known {
                       use std::os::windows::process::CommandExt;
-                      let ok = std::process::Command::new("powershell")
+                      let code = std::process::Command::new("powershell")
                           .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"])
                           .arg(&script)
                           .arg(text)
                           .creation_flags(0x08000000)
                           .status()
-                          .map(|s| s.success())
-                          .unwrap_or(false);
-                      if ok {
+                          .ok()
+                          .and_then(|s| s.code());
+                      // 2 = only the name was heard: keep listening for the command
+                      if code == Some(2) { return true; }
+                      if code == Some(0) {
                           ipc::send(IpcEvent::CommandExecuted { id: "ai".to_string(), success: true });
                           ipc::send(IpcEvent::Idle);
                           return false;
