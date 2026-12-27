@@ -118,7 +118,51 @@ jobs:
           }
           '''
           io.open(p,'w',encoding='utf-8').write(s)
+          # run "Jarvis, do X" said in one breath: the recognized text used to be thrown away
+          p='crates/jarvis-app/src/app.rs'
+          s=io.open(p,encoding='utf-8').read().replace('\r\n','\n')
+          def swap(old,new):
+              global s
+              assert s.count(old)==1, old
+              s=s.replace(old,new)
+          keep='if let Some(t) = stt::recognize(&%s, false) { if !t.is_empty() { said = t.to_lowercase(); } }\n'
+          swap('    // ### WAKE WORD DETECTION LOOP\n','    let mut said = String::new();\n    // ### WAKE WORD DETECTION LOOP\n')
+          swap('                        listener::data_callback(&buffered_frame);\n','                        '+keep%'buffered_frame'+'                        listener::data_callback(&buffered_frame);\n')
+          swap('                let _ = stt::recognize(&frame_buffer, false);\n','                '+keep%'frame_buffer')
+          swap('                        stt::recognize(&frame_buffer, false);\n','                        '+keep%'frame_buffer')
+          swap('                    recognize_command(&mut frame_buffer, &rt, frame_length, sample_rate, true);\n',
+          '''                    match at_once(&std::mem::take(&mut said), &rt) {
+                                  None => recognize_command(&mut frame_buffer, &rt, frame_length, sample_rate, true),
+                                  Some(true) => {
+                                      stt::reset_speech_recognizer();
+                                      recognize_command(&mut frame_buffer, &rt, frame_length, sample_rate, false)
+                                  }
+                                  Some(false) => {}
+                              }
+          ''')
+          swap('                        debug!("VAD: Silence timeout, returning to wait state");\n','                        debug!("VAD: Silence timeout, returning to wait state");\n                        said.clear();\n')
+          s+='''
+          // None = no command yet, keep listening; Some(chain) = already executed
+          fn at_once(said: &str, rt: &tokio::runtime::Runtime) -> Option<bool> {
+              let lang = i18n::get_language();
+              let woke = config::get_wake_phrases(&lang).iter().any(|w| said.contains(w));
+              let mut rest = said.to_string();
+              for w in config::get_phrases_to_remove(&lang) { rest = rest.replace(w, ""); }
+              let rest = rest.trim();
+              if rest.len() < 5 || !(woke || rest.split_whitespace().count() >= 2) { return None; }
+              ipc::send(IpcEvent::SpeechRecognized { text: rest.to_string() });
+              save_heard();
+              Some(execute_command(rest, rt))
+          }
+          '''
+          io.open(p,'w',encoding='utf-8').write(s)
           PY
+
+      - name: Remember compiled parts between builds
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: jarvis
+          cache-on-failure: true
 
       - name: Build program
         env:
