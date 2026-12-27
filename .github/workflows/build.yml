@@ -156,6 +156,22 @@ jobs:
           }
           '''
           io.open(p,'w',encoding='utf-8').write(s)
+          # react to the wake word at once, without waiting for the person to stop talking
+          p='crates/jarvis-core/src/stt/vosk.rs'
+          s=io.open(p,encoding='utf-8').read().replace('\r\n','\n')
+          start=s.index('pub fn recognize_wake_word')
+          old='Ok(DecodingState::Running) => {\n            None\n        }'
+          i=s.index(old,start)
+          new='''Ok(DecodingState::Running) => {
+                      let partial = recognizer.partial_result().partial.to_string();
+                      if partial.contains("джарв") || partial.contains("jarv") {
+                          Some((partial, 1.0))
+                      } else {
+                          None
+                      }
+                  }'''
+          s=s[:i]+new+s[i+len(old):]
+          io.open(p,'w',encoding='utf-8').write(s)
           PY
 
       - name: Remember compiled parts between builds
